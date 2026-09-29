@@ -1,0 +1,276 @@
+using System;
+using System.Globalization;
+using System.IO;
+using HotelManagementSystem_Solo.Models;
+using HotelManagementSystem_Solo.Services;
+using Microsoft.Data.Sqlite;
+
+namespace HotelManagementSystem_Solo.Data
+{
+    /// <summary>
+    /// Owns the SQLite file: where it lives, how connections are opened,
+    /// and creating the tables and the demo data on first run.
+    /// </summary>
+    public static class Database
+    {
+        private const string DateFormat = "yyyy-MM-dd";
+        private const string DateTimeFormat = "yyyy-MM-dd HH:mm:ss";
+
+        /// <summary>
+        /// The full path of the database file: %LocalAppData%\HotelManagementSystem_Solo\hotel.db
+        /// </summary>
+        public static string FilePath { get; } = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "HotelManagementSystem_Solo",
+            "hotel.db");
+
+        private static string ConnectionString => new SqliteConnectionStringBuilder
+        {
+            DataSource = FilePath
+        }.ToString();
+
+        /// <summary>
+        /// Opens a connection to the database with foreign keys switched on.
+        /// The caller owns the connection and should wrap it in a using block.
+        /// </summary>
+        public static SqliteConnection OpenConnection()
+        {
+            var connection = new SqliteConnection(ConnectionString);
+            connection.Open();
+
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "PRAGMA foreign_keys = ON;";
+            command.ExecuteNonQuery();
+
+            return connection;
+        }
+
+        /// <summary>
+        /// Formats a date as yyyy-MM-dd so that text comparison sorts correctly.
+        /// </summary>
+        public static string ToDateText(DateTime value)
+        {
+            return value.Date.ToString(DateFormat, CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Formats a date and time as yyyy-MM-dd HH:mm:ss for the CreatedDate column.
+        /// </summary>
+        public static string ToDateTimeText(DateTime value)
+        {
+            return value.ToString(DateTimeFormat, CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Reads a yyyy-MM-dd value back into a DateTime.
+        /// </summary>
+        public static DateTime ParseDateText(string text)
+        {
+            return DateTime.ParseExact(text, DateFormat, CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Creates the folder, the file, the tables, the indexes and the demo data.
+        /// Safe to run on every launch: nothing is overwritten and the demo data is
+        /// only added when the Users table is empty.
+        /// </summary>
+        public static void Initialize()
+        {
+            string? folder = Path.GetDirectoryName(FilePath);
+            if (!string.IsNullOrEmpty(folder))
+            {
+                Directory.CreateDirectory(folder);
+            }
+
+            using SqliteConnection connection = OpenConnection();
+
+            CreateTables(connection);
+            CreateIndexes(connection);
+            SeedIfEmpty(connection);
+        }
+
+        private static void CreateTables(SqliteConnection connection)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = @"
+                CREATE TABLE IF NOT EXISTS Users (
+                    UserId       INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Username     TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    PasswordHash TEXT NOT NULL,
+                    Role         TEXT NOT NULL CHECK (Role IN ('Guest','Clerk')),
+                    GuestName    TEXT NOT NULL,
+                    Email        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                    Phone        TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS Rooms (
+                    RoomId        INTEGER PRIMARY KEY AUTOINCREMENT,
+                    RoomNumber    TEXT NOT NULL UNIQUE,
+                    RoomType      TEXT NOT NULL CHECK (RoomType IN ('Single','Double','Suite','Accessible')),
+                    PricePerNight REAL NOT NULL CHECK (PricePerNight > 0),
+                    MaxOccupancy  INTEGER NOT NULL CHECK (MaxOccupancy > 0),
+                    RoomStatus    TEXT NOT NULL DEFAULT 'Available' CHECK (RoomStatus IN ('Available','Occupied')),
+                    Details       TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS Reservations (
+                    ReservationId INTEGER PRIMARY KEY AUTOINCREMENT,
+                    GuestId       INTEGER NOT NULL REFERENCES Users(UserId),
+                    RoomId        INTEGER NOT NULL REFERENCES Rooms(RoomId),
+                    CheckInDate   TEXT NOT NULL,
+                    CheckOutDate  TEXT NOT NULL,
+                    CreatedDate   TEXT NOT NULL,
+                    Status        TEXT NOT NULL CHECK (Status IN ('Reserved','Checked In','Checked Out','Cancelled')),
+                    TotalPrice    REAL NOT NULL,
+                    Notes         TEXT,
+                    CHECK (CheckOutDate > CheckInDate)
+                );";
+            command.ExecuteNonQuery();
+        }
+
+        private static void CreateIndexes(SqliteConnection connection)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = @"
+                CREATE INDEX IF NOT EXISTS IX_Reservations_Room_Dates
+                    ON Reservations (RoomId, CheckInDate, CheckOutDate);
+
+                CREATE INDEX IF NOT EXISTS IX_Reservations_Guest
+                    ON Reservations (GuestId);";
+            command.ExecuteNonQuery();
+        }
+
+        /// <summary>
+        /// Adds the demo data, but only when the Users table is empty.
+        /// </summary>
+        private static void SeedIfEmpty(SqliteConnection connection)
+        {
+            using SqliteCommand countCommand = connection.CreateCommand();
+            countCommand.CommandText = "SELECT COUNT(1) FROM Users;";
+            long userCount = Convert.ToInt64(countCommand.ExecuteScalar());
+
+            if (userCount > 0)
+            {
+                return;
+            }
+
+            SeedUsers(connection);
+            SeedRooms(connection);
+            SeedReservations(connection);
+        }
+
+        private static void SeedUsers(SqliteConnection connection)
+        {
+            InsertUser(connection, "clerk1", "Clerk123!", Roles.Clerk, "Sam Carter", "clerk1@hotel.test", "555-0100");
+            InsertUser(connection, "guest1", "Guest123!", Roles.Guest, "Alex Morgan", "alex.morgan@example.com", "555-0111");
+            InsertUser(connection, "guest2", "Guest123!", Roles.Guest, "Jamie Rivera", "jamie.rivera@example.com", "555-0122");
+        }
+
+        private static void InsertUser(SqliteConnection connection, string username, string password, string role, string guestName, string email, string phone)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = @"
+                INSERT INTO Users (Username, PasswordHash, Role, GuestName, Email, Phone)
+                VALUES ($username, $passwordHash, $role, $guestName, $email, $phone);";
+
+            command.Parameters.AddWithValue("$username", username);
+            command.Parameters.AddWithValue("$passwordHash", PasswordHasher.Hash(password));
+            command.Parameters.AddWithValue("$role", role);
+            command.Parameters.AddWithValue("$guestName", guestName);
+            command.Parameters.AddWithValue("$email", email);
+            command.Parameters.AddWithValue("$phone", phone);
+            command.ExecuteNonQuery();
+        }
+
+        private static void SeedRooms(SqliteConnection connection)
+        {
+            InsertRoom(connection, "101", RoomTypes.Single, 89.00m, 1, "Queen bed, city view");
+            InsertRoom(connection, "102", RoomTypes.Single, 89.00m, 1, "Queen bed, garden view");
+            InsertRoom(connection, "103", RoomTypes.Double, 119.00m, 2, "Two double beds");
+            InsertRoom(connection, "104", RoomTypes.Double, 119.00m, 2, "Two double beds, balcony");
+            InsertRoom(connection, "105", RoomTypes.Accessible, 109.00m, 2, "Roll-in shower, wide doorways");
+            InsertRoom(connection, "201", RoomTypes.Double, 129.00m, 3, "King bed plus sofa bed");
+            InsertRoom(connection, "202", RoomTypes.Double, 129.00m, 3, "King bed plus sofa bed, balcony");
+            InsertRoom(connection, "203", RoomTypes.Suite, 199.00m, 4, "Living area, kitchenette");
+            InsertRoom(connection, "204", RoomTypes.Suite, 219.00m, 4, "Living area, two bathrooms");
+            InsertRoom(connection, "205", RoomTypes.Accessible, 139.00m, 3, "Roll-in shower, king bed");
+        }
+
+        private static void InsertRoom(SqliteConnection connection, string roomNumber, string roomType, decimal pricePerNight, int maxOccupancy, string details)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = @"
+                INSERT INTO Rooms (RoomNumber, RoomType, PricePerNight, MaxOccupancy, RoomStatus, Details)
+                VALUES ($roomNumber, $roomType, $pricePerNight, $maxOccupancy, $roomStatus, $details);";
+
+            command.Parameters.AddWithValue("$roomNumber", roomNumber);
+            command.Parameters.AddWithValue("$roomType", roomType);
+            command.Parameters.AddWithValue("$pricePerNight", (double)pricePerNight);
+            command.Parameters.AddWithValue("$maxOccupancy", maxOccupancy);
+            command.Parameters.AddWithValue("$roomStatus", RoomStatuses.Available);
+            command.Parameters.AddWithValue("$details", details);
+            command.ExecuteNonQuery();
+        }
+
+
+        private static void SeedReservations(SqliteConnection connection)
+        {
+            int guest1Id = GetUserId(connection, "guest1");
+            int guest2Id = GetUserId(connection, "guest2");
+            int room101Id = GetRoomId(connection, "101");
+            int room203Id = GetRoomId(connection, "203");
+
+            DateTime today = DateTime.Today;
+
+            // Dated relative to today so the demo never goes stale.
+            InsertReservation(connection, guest1Id, room101Id, today.AddDays(7), 3);
+            InsertReservation(connection, guest2Id, room203Id, today.AddDays(10), 2);
+        }
+
+        private static void InsertReservation(SqliteConnection connection, int guestId, int roomId, DateTime checkIn, int nights)
+        {
+            DateTime checkOut = checkIn.AddDays(nights);
+            decimal totalPrice = GetTotalPrice(connection, roomId, nights);
+
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = @"
+                INSERT INTO Reservations (GuestId, RoomId, CheckInDate, CheckOutDate, CreatedDate, Status, TotalPrice, Notes)
+                VALUES ($guestId, $roomId, $checkIn, $checkOut, $createdDate, $status, $totalPrice, NULL);";
+
+            command.Parameters.AddWithValue("$guestId", guestId);
+            command.Parameters.AddWithValue("$roomId", roomId);
+            command.Parameters.AddWithValue("$checkIn", ToDateText(checkIn));
+            command.Parameters.AddWithValue("$checkOut", ToDateText(checkOut));
+            command.Parameters.AddWithValue("$createdDate", ToDateTimeText(DateTime.Now));
+            command.Parameters.AddWithValue("$status", ReservationStatuses.Reserved);
+            command.Parameters.AddWithValue("$totalPrice", (double)totalPrice);
+            command.ExecuteNonQuery();
+        }
+
+        private static decimal GetTotalPrice(SqliteConnection connection, int roomId, int nights)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT PricePerNight FROM Rooms WHERE RoomId = $roomId;";
+            command.Parameters.AddWithValue("$roomId", roomId);
+
+            decimal pricePerNight = Convert.ToDecimal(command.ExecuteScalar());
+            return Math.Round(pricePerNight * nights, 2);
+        }
+
+        private static int GetUserId(SqliteConnection connection, string username)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT UserId FROM Users WHERE Username = $username;";
+            command.Parameters.AddWithValue("$username", username);
+            return Convert.ToInt32(command.ExecuteScalar());
+        }
+
+        private static int GetRoomId(SqliteConnection connection, string roomNumber)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT RoomId FROM Rooms WHERE RoomNumber = $roomNumber;";
+            command.Parameters.AddWithValue("$roomNumber", roomNumber);
+            return Convert.ToInt32(command.ExecuteScalar());
+        }
+    }
+}
