@@ -11,6 +11,7 @@ namespace HotelManagementSystem_Solo
         [STAThread]
         static void Main()
         {
+            // Standard WinForms start-up: sets DPI mode, fonts and visual styles.
             ApplicationConfiguration.Initialize();
 
             try

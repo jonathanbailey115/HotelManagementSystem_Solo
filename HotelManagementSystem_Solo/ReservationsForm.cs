@@ -11,15 +11,23 @@ using HotelManagementSystem_Solo.Services;
 
 namespace HotelManagementSystem_Solo
 {
+    /// <summary>
+    /// Lists the reservations the signed in user may see and offers the actions
+    /// Modify, Cancel, Check in and Check out. Clerks also get a search box.
+    /// Which buttons are enabled depends on the selected reservation's status.
+    /// </summary>
     public partial class ReservationsForm : Form
     {
+        // Date format used when showing dates in the grid.
         private const string DateFormat = "yyyy-MM-dd";
 
         public ReservationsForm()
         {
+            // Builds the controls laid out in ReservationsForm.Designer.cs.
             InitializeComponent();
         }
 
+        // Builds the grid, adjusts the layout for Guests vs Clerks, and loads the list.
         private void ReservationsForm_Load(object sender, EventArgs e)
         {
             BuildGrid();
@@ -116,6 +124,10 @@ namespace HotelManagementSystem_Solo
             ShowReservations(ReservationService.GetVisibleReservations());
         }
 
+        /// <summary>
+        /// Puts the given reservations into the grid, replacing whatever was there,
+        /// and keeps each reservation in its row's Tag.
+        /// </summary>
         private void ShowReservations(List<ReservationDetails> reservations)
         {
             dgvReservations.Rows.Clear();
@@ -139,6 +151,7 @@ namespace HotelManagementSystem_Solo
             UpdateButtons();
         }
 
+        // Clear any old message when the search field choice or text changes.
         private void cboSearchBy_SelectedIndexChanged(object sender, EventArgs e)
         {
             ClearMessage();
@@ -149,6 +162,9 @@ namespace HotelManagementSystem_Solo
             ClearMessage();
         }
 
+        /// <summary>
+        /// Clerk only: validates the search, runs it and shows the matching reservations.
+        /// </summary>
         private void btnSearch_Click(object sender, EventArgs e)
         {
             if (!Session.IsClerk)
@@ -172,6 +188,7 @@ namespace HotelManagementSystem_Solo
             ShowMessage("Search finished.");
         }
 
+        // Clears the search box and goes back to showing the full list.
         private void btnClear_Click(object sender, EventArgs e)
         {
             txtSearch.Clear();
@@ -179,11 +196,13 @@ namespace HotelManagementSystem_Solo
             ShowMessage("Showing everything you can see.");
         }
 
+        // Designer-generated handler; the grid has no clickable cell content.
         private void dgvReservations_CellContentClick(object sender, DataGridViewCellEventArgs e)
         {
 
         }
 
+        // Re-evaluates which action buttons are enabled when the selected row changes.
         private void dgvReservations_SelectionChanged(object? sender, EventArgs e)
         {
             UpdateButtons();
@@ -235,23 +254,27 @@ namespace HotelManagementSystem_Solo
             }
         }
 
+        // Shows an information message in grey.
         private void ShowMessage(string message)
         {
             lblMessage.ForeColor = Color.FromArgb(100, 112, 108);
             lblMessage.Text = message;
         }
 
+        // Shows an error message in red.
         private void ShowError(string message)
         {
             lblMessage.ForeColor = Color.FromArgb(169, 50, 38);
             lblMessage.Text = message;
         }
 
+        // Empties the message label.
         private void ClearMessage()
         {
             lblMessage.Text = string.Empty;
         }
 
+        // Opens ReservationForm in modify mode; reloads the list if changes were saved.
         private void btnModify_Click(object sender, EventArgs e)
         {
             ReservationDetails? selected = SelectedReservation();
@@ -273,6 +296,8 @@ namespace HotelManagementSystem_Solo
             ShowMessage($"Reservation #{selected.ReservationId} updated.");
         }
 
+        // Cancel, Check in and Check out all go through RunAction with their own
+        // confirmation question and service method.
         private void btnCancelReservation_Click(object sender, EventArgs e)
         {
             RunAction(
@@ -334,6 +359,7 @@ namespace HotelManagementSystem_Solo
             }
         }
 
+        // Closes this window and returns to the main menu.
         private void btnClose_Click(object sender, EventArgs e)
         {
             Close();

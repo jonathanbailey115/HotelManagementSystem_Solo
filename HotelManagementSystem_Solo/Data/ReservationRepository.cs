@@ -13,6 +13,7 @@ namespace HotelManagementSystem_Solo.Data
     /// </summary>
     public static class ReservationRepository
     {
+        // Format used to store and read the CreatedDate column.
         private const string CreatedDateFormat = "yyyy-MM-dd HH:mm:ss";
 
         /// <summary>
@@ -166,6 +167,8 @@ namespace HotelManagementSystem_Solo.Data
                   AND Status IN ($reserved, $checkedIn)
                   AND CheckInDate < $checkOut
                   AND CheckOutDate > $checkIn
+                  -- Two stays overlap when each starts before the other ends.
+                  -- Back-to-back stays (check-out = next check-in) do not overlap.
                   AND ($excludeId IS NULL OR ReservationId <> $excludeId);";
 
             command.Parameters.AddWithValue("$roomId", roomId);
@@ -310,6 +313,9 @@ namespace HotelManagementSystem_Solo.Data
             return command.ExecuteNonQuery() > 0;
         }
 
+        /// <summary>
+        /// Runs a prepared command and turns every row it returns into a ReservationDetails.
+        /// </summary>
         private static List<ReservationDetails> ReadAll(SqliteCommand command)
         {
             var results = new List<ReservationDetails>();
@@ -323,6 +329,11 @@ namespace HotelManagementSystem_Solo.Data
             return results;
         }
 
+        /// <summary>
+        /// Turns the current row of a reader into a ReservationDetails. The column
+        /// numbers match the order of DetailsColumns; dates are stored as text and
+        /// parsed back here; Phone and Notes can be NULL.
+        /// </summary>
         private static ReservationDetails ReadDetails(SqliteDataReader reader)
         {
             return new ReservationDetails

@@ -130,9 +130,12 @@ namespace HotelManagementSystem_Solo.Services
 
             decimal total = CalculateTotal(room, checkIn, checkOut);
 
+            // deferred: false takes the database write lock immediately, so the overlap
+            // check below and the insert cannot be interrupted by another booking.
             using SqliteConnection connection = Database.OpenConnection();
             using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
 
+            // Null means "ignore no reservation": this is a brand new booking.
             bool taken = ReservationRepository.HasOverlap(connection, transaction, roomId, checkIn, checkOut, null);
             if (taken)
             {
@@ -184,6 +187,7 @@ namespace HotelManagementSystem_Solo.Services
             using SqliteConnection connection = Database.OpenConnection();
             using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
 
+            // Pass this reservation's own id so it does not count as clashing with itself.
             bool taken = ReservationRepository.HasOverlap(connection, transaction, reservation.RoomId, checkIn, checkOut, reservationId);
             if (taken)
             {
@@ -259,6 +263,7 @@ namespace HotelManagementSystem_Solo.Services
                 return OperationResult.Fail($"Reservation #{reservationId} could not be found. The list has been refreshed.");
             }
 
+            // Only check in and check out change the room; cancel leaves it alone.
             if (roomStatus != null)
             {
                 RoomRepository.SetStatus(connection, transaction, reservation.RoomId, roomStatus);
@@ -299,6 +304,10 @@ namespace HotelManagementSystem_Solo.Services
             return reservation;
         }
 
+        /// <summary>
+        /// Fails with a clear message when nobody is signed in, so every action
+        /// that changes data can refuse early.
+        /// </summary>
         private static OperationResult RequireSignIn()
         {
             if (Session.CurrentUser == null)

@@ -12,11 +12,20 @@ using HotelManagementSystem_Solo.Services;
 
 namespace HotelManagementSystem_Solo
 {
+    /// <summary>
+    /// The form used both to create a new reservation and to modify an existing one.
+    /// Which mode it is in depends on the constructor used: _existing is null
+    /// when creating and holds the reservation when modifying.
+    /// </summary>
     public partial class ReservationForm : Form
     {
+        // Date format used when showing dates in messages.
         private const string DateFormat = "yyyy-MM-dd";
 
+        // The room being booked (set when creating; looked up lazily when modifying).
         private Room? _room;
+
+        // The reservation being edited, or null when creating a new one.
         private ReservationDetails? _existing;
 
         /// <summary>
@@ -30,6 +39,10 @@ namespace HotelManagementSystem_Solo
             public override string ToString() => Text;
         }
 
+        /// <summary>
+        /// Base constructor; the other two constructors chain to it so the
+        /// designer controls are always built first.
+        /// </summary>
         public ReservationForm()
         {
             InitializeComponent();
@@ -59,6 +72,7 @@ namespace HotelManagementSystem_Solo
             txtNotes.Text = reservation.Notes ?? string.Empty;
         }
 
+        // Sets the title, room label, guest box and total price for the current mode.
         private void ReservationForm_Load(object sender, EventArgs e)
         {
             bool isModify = _existing != null;
@@ -151,16 +165,19 @@ namespace HotelManagementSystem_Solo
             return _room;
         }
 
+        // Designer-generated handler; the label is display only.
         private void lblRoom_Click(object sender, EventArgs e)
         {
 
         }
 
+        // The total does not depend on the guest, but refreshing keeps the form consistent.
         private void cboGuest_SelectedIndexChanged(object sender, EventArgs e)
         {
             UpdateTotal();
         }
 
+        // Changing either date changes the number of nights, so recalculate the price.
         private void dtpCheckIn_ValueChanged(object sender, EventArgs e)
         {
             UpdateTotal();
@@ -171,21 +188,31 @@ namespace HotelManagementSystem_Solo
             UpdateTotal();
         }
 
+        // Designer-generated handler; the notes are read when Save is clicked.
         private void txtNotes_TextChanged(object sender, EventArgs e)
         {
 
         }
 
+        // Designer-generated handler; the label is display only.
         private void lblTotalPrice_Click(object sender, EventArgs e)
         {
 
         }
 
+        // Nothing to do here: the Cancel button's DialogResult is set to Cancel in the
+        // designer, which closes the form automatically without saving.
         private void btnCancel_Click(object sender, EventArgs e)
         {
 
         }
 
+        /// <summary>
+        /// Validates the form, asks the user to confirm, then calls the service to
+        /// create (new reservation) or modify (existing one). The form only closes
+        /// with DialogResult.OK when the service reports success; otherwise the
+        /// error is shown and the user can fix it.
+        /// </summary>
         private void btnSave_Click(object sender, EventArgs e)
         {
             DateTime checkIn = dtpCheckIn.Value.Date;
@@ -289,6 +316,9 @@ namespace HotelManagementSystem_Solo
             ShowNeutral(string.Empty);
         }
 
+        /// <summary>
+        /// The id of the guest chosen in the box, or 0 when nothing valid is selected.
+        /// </summary>
         private int GetSelectedGuestId()
         {
             if (cboGuest.SelectedValue is int id)
@@ -299,6 +329,9 @@ namespace HotelManagementSystem_Solo
             return 0;
         }
 
+        /// <summary>
+        /// Shows a Yes/No question and returns true only if the user chose Yes.
+        /// </summary>
         private bool Confirm(string question)
         {
             return MessageBox.Show(
@@ -308,12 +341,14 @@ namespace HotelManagementSystem_Solo
                 MessageBoxIcon.Question) == DialogResult.Yes;
         }
 
+        // Shows a message in red under the form.
         private void ShowError(string message)
         {
             lblMessage.ForeColor = Color.FromArgb(169, 50, 38);
             lblMessage.Text = message;
         }
 
+        // Shows a message in the normal grey colour (also used to clear the message).
         private void ShowNeutral(string message)
         {
             lblMessage.ForeColor = Color.FromArgb(100, 112, 108);

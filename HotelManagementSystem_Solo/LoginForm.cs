@@ -10,28 +10,40 @@ using HotelManagementSystem_Solo.Services;
 
 namespace HotelManagementSystem_Solo
 {
+    /// <summary>
+    /// The sign-in window. It returns DialogResult.OK to Program.Main once a user
+    /// has logged in successfully; closing it any other way ends the program.
+    /// </summary>
     public partial class LoginForm : Form
     {
         public LoginForm()
         {
+            // Builds the controls laid out in LoginForm.Designer.cs.
             InitializeComponent();
         }
 
+        // Designer-generated handler; nothing needs to happen when the form loads.
         private void LoginForm_Load(object sender, EventArgs e)
         {
 
         }
 
+        // Hide the old error as soon as the user starts typing again.
         private void txtUsername_TextChanged(object sender, EventArgs e)
         {
             lblError.Text = string.Empty;
         }
 
+        // Hide the old error as soon as the user starts typing again.
         private void txtPassword_TextChanged(object sender, EventArgs e)
         {
             lblError.Text = string.Empty;
         }
 
+        /// <summary>
+        /// Validates the boxes, asks AuthService to check the credentials, and on
+        /// success stores the user in the Session and closes with DialogResult.OK.
+        /// </summary>
         private void btnLogin_Click(object sender, EventArgs e)
         {
             string username = txtUsername.Text.Trim();
@@ -57,6 +69,7 @@ namespace HotelManagementSystem_Solo
             Close();
         }
 
+        // Designer-generated handler for the background panel; no custom painting is needed.
         private void panel1_Paint(object sender, PaintEventArgs e)
         {
 

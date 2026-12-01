@@ -10,9 +10,16 @@ namespace HotelManagementSystem_Solo.Services
     /// </summary>
     public static class PasswordHasher
     {
+        // Label stored at the front of every hash so the format can be recognised.
         private const string AlgorithmName = "PBKDF2";
+
+        // How many times the hash is repeated; more rounds make guessing passwords slower.
         private const int Iterations = 100_000;
+
+        // Random salt length in bytes; the salt makes identical passwords hash differently.
         private const int SaltSizeBytes = 16;
+
+        // Length of the derived hash in bytes (256 bits).
         private const int HashSizeBytes = 32;
 
         /// <summary>
@@ -43,6 +50,7 @@ namespace HotelManagementSystem_Solo.Services
                 return false;
             }
 
+            // The stored text has four parts: algorithm, iterations, salt, hash.
             string[] parts = storedHash.Split('$');
             if (parts.Length != 4 || parts[0] != AlgorithmName)
             {
@@ -66,6 +74,9 @@ namespace HotelManagementSystem_Solo.Services
                 return false;
             }
 
+            // Hash the typed password with the stored salt and iteration count, then compare.
+            // FixedTimeEquals takes the same time however many bytes match, which stops
+            // timing attacks from revealing how close a guess was.
             byte[] actualHash = Rfc2898DeriveBytes.Pbkdf2(
                 password,
                 salt,

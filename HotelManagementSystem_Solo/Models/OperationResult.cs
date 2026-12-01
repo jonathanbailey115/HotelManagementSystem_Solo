@@ -6,7 +6,10 @@ namespace HotelManagementSystem_Solo.Models
     /// </summary>
     public class OperationResult
     {
+        // True when the operation worked, false when it was refused.
         public bool Success { get; set; }
+
+        // Text the forms show to the user, whether it worked or not.
         public string Message { get; set; } = string.Empty;
 
         /// <summary>

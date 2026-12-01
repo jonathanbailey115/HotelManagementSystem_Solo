@@ -11,15 +11,22 @@ using HotelManagementSystem_Solo.Services;
 
 namespace HotelManagementSystem_Solo
 {
+    /// <summary>
+    /// Lets the user pick check-in and check-out dates, lists the rooms that are
+    /// free for the whole stay, and opens ReservationForm to book the selected room.
+    /// </summary>
     public partial class SearchRoomsForm : Form
     {
+        // Date format used when showing dates in messages.
         private const string DateFormat = "yyyy-MM-dd";
 
         public SearchRoomsForm()
         {
+            // Builds the controls laid out in SearchRoomsForm.Designer.cs.
             InitializeComponent();
         }
 
+        // Sets default dates (today and tomorrow), builds the grid and wires up selection.
         private void SearchRoomsForm_Load(object sender, EventArgs e)
         {
             dtpCheckIn.MinDate = DateTime.Today;
@@ -79,6 +86,7 @@ namespace HotelManagementSystem_Solo
             });
         }
 
+        // Runs when the check-in date changes.
         private void dtpCheckIn_ValueChanged(object sender, EventArgs e)
         {
             // Keep the stay at least one night long. Only the check-in date is
@@ -89,11 +97,16 @@ namespace HotelManagementSystem_Solo
             }
         }
 
+        // Designer-generated handler; dates are validated when Search is clicked.
         private void dtpCheckOut_ValueChanged(object sender, EventArgs e)
         {
 
         }
 
+        /// <summary>
+        /// Validates the dates, then fills the grid with the rooms that are free
+        /// and tells the user how many were found (or why none were).
+        /// </summary>
         private void btnSearch_Click(object sender, EventArgs e)
         {
             DateTime checkIn = dtpCheckIn.Value.Date;
@@ -124,11 +137,16 @@ namespace HotelManagementSystem_Solo
             }
         }
 
+        // Closes this window and returns to the main menu.
         private void btnBack_Click(object sender, EventArgs e)
         {
             Close();
         }
 
+        /// <summary>
+        /// Opens ReservationForm for the selected room and dates. If the reservation
+        /// is saved, the room list is refreshed so the booked room disappears.
+        /// </summary>
         private void btnReserve_Click(object sender, EventArgs e)
         {
             Room? room = SelectedRoom();
@@ -201,6 +219,7 @@ namespace HotelManagementSystem_Solo
             return dgvRooms.CurrentRow.Tag as Room;
         }
 
+        // Enables or disables the Reserve button whenever the selected row changes.
         private void dgvRooms_SelectionChanged(object? sender, EventArgs e)
         {
             UpdateReserveButton();
@@ -237,6 +256,7 @@ namespace HotelManagementSystem_Solo
             UpdateReserveButton();
         }
 
+        // Shows a message under the grid: red for errors, grey for information.
         private void ShowMessage(string message, bool isError)
         {
             lblMessage.ForeColor = isError
@@ -246,6 +266,7 @@ namespace HotelManagementSystem_Solo
             lblMessage.Text = message;
         }
 
+        // Designer-generated handler; the grid has no clickable cell content.
         private void dgvRooms_CellContentClick(object sender, DataGridViewCellEventArgs e)
         {
 

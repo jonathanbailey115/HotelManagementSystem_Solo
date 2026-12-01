@@ -10,13 +10,19 @@ using HotelManagementSystem_Solo.Services;
 
 namespace HotelManagementSystem_Solo
 {
+    /// <summary>
+    /// The main menu shown after login. It greets the user and opens the room
+    /// search and reservations screens, or logs the user out.
+    /// </summary>
     public partial class MainForm : Form
     {
         public MainForm()
         {
+            // Builds the controls laid out in MainForm.Designer.cs.
             InitializeComponent();
         }
 
+        // Shows the welcome message for the signed in user.
         private void MainForm_Load(object sender, EventArgs e)
         {
             // The main menu is only shown after a successful login, so somebody is
@@ -31,6 +37,7 @@ namespace HotelManagementSystem_Solo
             lblWelcome.Text = $"Welcome, {user.GuestName} ({user.Role})";
         }
 
+        // Confirms, then signs out and closes this window.
         private void btnLogout_Click(object sender, EventArgs e)
         {
             DialogResult answer = MessageBox.Show(
@@ -50,12 +57,14 @@ namespace HotelManagementSystem_Solo
             Close();
         }
 
+        // Opens the room search window as a dialog on top of the menu.
         private void btnSearchRooms_Click(object sender, EventArgs e)
         {
             using var form = new SearchRoomsForm();
             form.ShowDialog(this);
         }
 
+        // Opens the reservations list window as a dialog on top of the menu.
         private void btnViewReservations_Click(object sender, EventArgs e)
         {
             using var form = new ReservationsForm();

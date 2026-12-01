@@ -11,6 +11,8 @@ namespace HotelManagementSystem_Solo.Data
     /// </summary>
     public static class RoomRepository
     {
+        // The shared start of every query. The column order here must match
+        // the indexes used in ReadRoom below.
         private const string SelectColumns = @"
             SELECT RoomId, RoomNumber, RoomType, PricePerNight, MaxOccupancy, RoomStatus, Details
             FROM Rooms";
@@ -108,6 +110,10 @@ namespace HotelManagementSystem_Solo.Data
             return command.ExecuteNonQuery() > 0;
         }
 
+        /// <summary>
+        /// Turns the current row of a reader into a Room. The price is stored as REAL
+        /// so it is converted back to decimal; Details can be NULL.
+        /// </summary>
         private static Room ReadRoom(SqliteDataReader reader)
         {
             return new Room

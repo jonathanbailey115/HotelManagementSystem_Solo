@@ -13,6 +13,8 @@ namespace HotelManagementSystem_Solo.Data
     /// </summary>
     public static class Database
     {
+        // SQLite has no date type, so dates are stored as text in these formats.
+        // Year-first text sorts and compares correctly as plain strings.
         private const string DateFormat = "yyyy-MM-dd";
         private const string DateTimeFormat = "yyyy-MM-dd HH:mm:ss";
 
@@ -24,6 +26,7 @@ namespace HotelManagementSystem_Solo.Data
             "HotelManagementSystem_Solo",
             "hotel.db");
 
+        // Builds the connection string pointing at the database file.
         private static string ConnectionString => new SqliteConnectionStringBuilder
         {
             DataSource = FilePath
@@ -89,6 +92,10 @@ namespace HotelManagementSystem_Solo.Data
             SeedIfEmpty(connection);
         }
 
+        /// <summary>
+        /// Creates the Users, Rooms and Reservations tables if they do not exist yet.
+        /// CHECK constraints keep bad values (wrong role, status or dates) out of the data.
+        /// </summary>
         private static void CreateTables(SqliteConnection connection)
         {
             using SqliteCommand command = connection.CreateCommand();
@@ -128,6 +135,10 @@ namespace HotelManagementSystem_Solo.Data
             command.ExecuteNonQuery();
         }
 
+        /// <summary>
+        /// Creates indexes that speed up the two most common lookups: finding
+        /// overlapping reservations for a room, and listing one guest's reservations.
+        /// </summary>
         private static void CreateIndexes(SqliteConnection connection)
         {
             using SqliteCommand command = connection.CreateCommand();
@@ -159,6 +170,9 @@ namespace HotelManagementSystem_Solo.Data
             SeedReservations(connection);
         }
 
+        /// <summary>
+        /// Adds the demo accounts: one clerk and two guests (passwords are hashed on insert).
+        /// </summary>
         private static void SeedUsers(SqliteConnection connection)
         {
             InsertUser(connection, "clerk1", "Clerk123!", Roles.Clerk, "Sam Carter", "clerk1@hotel.test", "555-0100");
@@ -166,6 +180,9 @@ namespace HotelManagementSystem_Solo.Data
             InsertUser(connection, "guest2", "Guest123!", Roles.Guest, "Jamie Rivera", "jamie.rivera@example.com", "555-0122");
         }
 
+        /// <summary>
+        /// Inserts one user. The password is hashed here and values go in as parameters.
+        /// </summary>
         private static void InsertUser(SqliteConnection connection, string username, string password, string role, string guestName, string email, string phone)
         {
             using SqliteCommand command = connection.CreateCommand();
@@ -182,6 +199,9 @@ namespace HotelManagementSystem_Solo.Data
             command.ExecuteNonQuery();
         }
 
+        /// <summary>
+        /// Adds the ten demo rooms across the four room types.
+        /// </summary>
         private static void SeedRooms(SqliteConnection connection)
         {
             InsertRoom(connection, "101", RoomTypes.Single, 89.00m, 1, "Queen bed, city view");
@@ -196,6 +216,10 @@ namespace HotelManagementSystem_Solo.Data
             InsertRoom(connection, "205", RoomTypes.Accessible, 139.00m, 3, "Roll-in shower, king bed");
         }
 
+        /// <summary>
+        /// Inserts one room, always starting as Available. Price is stored as REAL,
+        /// so the decimal is cast to double.
+        /// </summary>
         private static void InsertRoom(SqliteConnection connection, string roomNumber, string roomType, decimal pricePerNight, int maxOccupancy, string details)
         {
             using SqliteCommand command = connection.CreateCommand();
@@ -212,7 +236,9 @@ namespace HotelManagementSystem_Solo.Data
             command.ExecuteNonQuery();
         }
 
-
+        /// <summary>
+        /// Adds two sample reservations so the lists are not empty on first run.
+        /// </summary>
         private static void SeedReservations(SqliteConnection connection)
         {
             int guest1Id = GetUserId(connection, "guest1");
@@ -227,6 +253,10 @@ namespace HotelManagementSystem_Solo.Data
             InsertReservation(connection, guest2Id, room203Id, today.AddDays(10), 2);
         }
 
+        /// <summary>
+        /// Inserts a Reserved reservation starting on checkIn and lasting the given
+        /// number of nights; the total is worked out from the room's price.
+        /// </summary>
         private static void InsertReservation(SqliteConnection connection, int guestId, int roomId, DateTime checkIn, int nights)
         {
             DateTime checkOut = checkIn.AddDays(nights);
@@ -247,6 +277,9 @@ namespace HotelManagementSystem_Solo.Data
             command.ExecuteNonQuery();
         }
 
+        /// <summary>
+        /// Looks up a room's nightly price and returns price x nights, rounded to 2 decimals.
+        /// </summary>
         private static decimal GetTotalPrice(SqliteConnection connection, int roomId, int nights)
         {
             using SqliteCommand command = connection.CreateCommand();
@@ -257,6 +290,9 @@ namespace HotelManagementSystem_Solo.Data
             return Math.Round(pricePerNight * nights, 2);
         }
 
+        /// <summary>
+        /// Looks up a user's id from their username (used only while seeding).
+        /// </summary>
         private static int GetUserId(SqliteConnection connection, string username)
         {
             using SqliteCommand command = connection.CreateCommand();
@@ -265,6 +301,9 @@ namespace HotelManagementSystem_Solo.Data
             return Convert.ToInt32(command.ExecuteScalar());
         }
 
+        /// <summary>
+        /// Looks up a room's id from its room number (used only while seeding).
+        /// </summary>
         private static int GetRoomId(SqliteConnection connection, string roomNumber)
         {
             using SqliteCommand command = connection.CreateCommand();

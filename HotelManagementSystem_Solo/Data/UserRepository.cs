@@ -11,6 +11,8 @@ namespace HotelManagementSystem_Solo.Data
     /// </summary>
     public static class UserRepository
     {
+        // The shared start of every query. The column order here must match
+        // the indexes used in ReadUser below.
         private const string SelectColumns = @"
             SELECT UserId, Username, PasswordHash, Role, GuestName, Email, Phone
             FROM Users";
@@ -74,6 +76,9 @@ namespace HotelManagementSystem_Solo.Data
             return guests;
         }
 
+        /// <summary>
+        /// Turns the current row of a reader into a User. Phone can be NULL in the database.
+        /// </summary>
         private static User ReadUser(SqliteDataReader reader)
         {
             return new User
