@@ -175,9 +175,9 @@ namespace HotelManagementSystem_Solo.Data
         /// </summary>
         private static void SeedUsers(SqliteConnection connection)
         {
-            InsertUser(connection, "clerk1", "Clerk123!", Roles.Clerk, "Sam Carter", "clerk1@hotel.test", "555-0100");
-            InsertUser(connection, "guest1", "Guest123!", Roles.Guest, "Alex Morgan", "alex.morgan@example.com", "555-0111");
-            InsertUser(connection, "guest2", "Guest123!", Roles.Guest, "Jamie Rivera", "jamie.rivera@example.com", "555-0122");
+            InsertUser(connection, "clerk1", "password", Roles.Clerk, "Sam Carter", "clerk1@hotel.test", "555-0100");
+            InsertUser(connection, "guest1", "password", Roles.Guest, "Alex Morgan", "alex.morgan@example.com", "555-0111");
+            InsertUser(connection, "guest2", "password", Roles.Guest, "Jamie Rivera", "jamie.rivera@example.com", "555-0122");
         }
 
         /// <summary>
