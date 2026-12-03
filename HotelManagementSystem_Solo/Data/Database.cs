@@ -75,7 +75,8 @@ namespace HotelManagementSystem_Solo.Data
         /// <summary>
         /// Creates the folder, the file, the tables, the indexes and the demo data.
         /// Safe to run on every launch: nothing is overwritten and the demo data is
-        /// only added when the Users table is empty.
+        /// only added when the Users table is empty (the presentation demo data is
+        /// added once, the first time this version runs).
         /// </summary>
         public static void Initialize()
         {
@@ -90,6 +91,7 @@ namespace HotelManagementSystem_Solo.Data
             CreateTables(connection);
             CreateIndexes(connection);
             SeedIfEmpty(connection);
+            SeedPresentationDemo(connection);
         }
 
         /// <summary>
@@ -254,35 +256,158 @@ namespace HotelManagementSystem_Solo.Data
         }
 
         /// <summary>
-        /// Inserts a Reserved reservation starting on checkIn and lasting the given
-        /// number of nights; the total is worked out from the room's price.
+        /// Inserts a reservation starting on checkIn and lasting the given number of
+        /// nights; the total is worked out from the room's price. Reserved by default.
         /// </summary>
-        private static void InsertReservation(SqliteConnection connection, int guestId, int roomId, DateTime checkIn, int nights)
+        private static void InsertReservation(SqliteConnection connection, int guestId, int roomId, DateTime checkIn, int nights,
+            string status = ReservationStatuses.Reserved, string? notes = null, SqliteTransaction? transaction = null)
         {
             DateTime checkOut = checkIn.AddDays(nights);
-            decimal totalPrice = GetTotalPrice(connection, roomId, nights);
+            decimal totalPrice = GetTotalPrice(connection, roomId, nights, transaction);
+
+            // A booking is made before the stay starts, so past stays get a past created date.
+            DateTime created = checkIn.AddDays(-7) < DateTime.Now ? checkIn.AddDays(-7).AddHours(10) : DateTime.Now;
 
             using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = @"
                 INSERT INTO Reservations (GuestId, RoomId, CheckInDate, CheckOutDate, CreatedDate, Status, TotalPrice, Notes)
-                VALUES ($guestId, $roomId, $checkIn, $checkOut, $createdDate, $status, $totalPrice, NULL);";
+                VALUES ($guestId, $roomId, $checkIn, $checkOut, $createdDate, $status, $totalPrice, $notes);";
 
             command.Parameters.AddWithValue("$guestId", guestId);
             command.Parameters.AddWithValue("$roomId", roomId);
             command.Parameters.AddWithValue("$checkIn", ToDateText(checkIn));
             command.Parameters.AddWithValue("$checkOut", ToDateText(checkOut));
-            command.Parameters.AddWithValue("$createdDate", ToDateTimeText(DateTime.Now));
-            command.Parameters.AddWithValue("$status", ReservationStatuses.Reserved);
+            command.Parameters.AddWithValue("$createdDate", ToDateTimeText(created));
+            command.Parameters.AddWithValue("$status", status);
             command.Parameters.AddWithValue("$totalPrice", (double)totalPrice);
+            command.Parameters.AddWithValue("$notes", (object?)notes ?? DBNull.Value);
             command.ExecuteNonQuery();
+        }
+
+        /// <summary>
+        /// Adds extra demo guests and reservations in every status (Reserved, Checked In,
+        /// Checked Out, Cancelled) for the presentation. Runs once: it does nothing when
+        /// guest3 already exists. It also works on a database that is already in use:
+        /// a Reserved or Checked In stay is only placed in a room that is free for those
+        /// dates, so the demo data can never create a double booking.
+        /// </summary>
+        private static void SeedPresentationDemo(SqliteConnection connection)
+        {
+            using (SqliteCommand check = connection.CreateCommand())
+            {
+                check.CommandText = "SELECT COUNT(1) FROM Users WHERE Username = 'guest3';";
+                if (Convert.ToInt64(check.ExecuteScalar()) > 0)
+                {
+                    return;
+                }
+            }
+
+            using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
+
+            InsertDemoUser(connection, transaction, "guest3", "Taylor Brooks", "taylor.brooks@example.com", "555-0133");
+            InsertDemoUser(connection, transaction, "guest4", "Jordan Lee", "jordan.lee@example.com", "555-0144");
+            InsertDemoUser(connection, transaction, "guest5", "Priya Patel", "priya.patel@example.com", "555-0155");
+            InsertDemoUser(connection, transaction, "guest6", "Marcus Johnson", "marcus.johnson@example.com", "555-0166");
+            InsertDemoUser(connection, transaction, "guest7", "Emily Chen", "emily.chen@example.com", "555-0177");
+
+            // Finished stays.
+            AddDemoStay(connection, transaction, "guest1", new[] { "103" }, -20, 2, ReservationStatuses.CheckedOut, null);
+            AddDemoStay(connection, transaction, "guest3", new[] { "102" }, -10, 3, ReservationStatuses.CheckedOut, "Late check-out requested");
+            AddDemoStay(connection, transaction, "guest4", new[] { "204" }, -6, 3, ReservationStatuses.CheckedOut, "Anniversary trip");
+
+            // Cancelled bookings (they no longer block their rooms).
+            AddDemoStay(connection, transaction, "guest5", new[] { "201" }, 3, 2, ReservationStatuses.Cancelled, "Plans changed");
+            AddDemoStay(connection, transaction, "guest2", new[] { "104" }, -2, 3, ReservationStatuses.Cancelled, null);
+
+            // Guests staying right now (their rooms show as Occupied).
+            AddDemoStay(connection, transaction, "guest6", new[] { "202", "201", "204" }, -1, 3, ReservationStatuses.CheckedIn, "Extra towels");
+            AddDemoStay(connection, transaction, "guest7", new[] { "105", "205", "103" }, 0, 3, ReservationStatuses.CheckedIn, null);
+
+            // Upcoming stays; guest5 arrives today so a clerk can demonstrate checking in.
+            AddDemoStay(connection, transaction, "guest5", new[] { "205", "104", "103" }, 0, 2, ReservationStatuses.Reserved, "Arriving this evening");
+            AddDemoStay(connection, transaction, "guest3", new[] { "104", "103", "102" }, 2, 3, ReservationStatuses.Reserved, null);
+            AddDemoStay(connection, transaction, "guest4", new[] { "201", "202", "204" }, 14, 3, ReservationStatuses.Reserved, "Crib in the room, please");
+            AddDemoStay(connection, transaction, "guest6", new[] { "102", "101", "103" }, 21, 1, ReservationStatuses.Reserved, null);
+
+            transaction.Commit();
+        }
+
+        /// <summary>
+        /// Inserts one demo guest with the password "password".
+        /// </summary>
+        private static void InsertDemoUser(SqliteConnection connection, SqliteTransaction transaction, string username, string guestName, string email, string phone)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = @"
+                INSERT OR IGNORE INTO Users (Username, PasswordHash, Role, GuestName, Email, Phone)
+                VALUES ($username, $passwordHash, $role, $guestName, $email, $phone);";
+            command.Parameters.AddWithValue("$username", username);
+            command.Parameters.AddWithValue("$passwordHash", PasswordHasher.Hash("password"));
+            command.Parameters.AddWithValue("$role", Roles.Guest);
+            command.Parameters.AddWithValue("$guestName", guestName);
+            command.Parameters.AddWithValue("$email", email);
+            command.Parameters.AddWithValue("$phone", phone);
+            command.ExecuteNonQuery();
+        }
+
+        /// <summary>
+        /// Adds one demo stay. Checked Out and Cancelled stays never block a room, so they
+        /// go straight into the first room listed. A Reserved or Checked In stay goes into
+        /// the first listed room that is free for those dates (and, for Checked In, has no
+        /// other guest checked in); if none is free, the stay is skipped.
+        /// </summary>
+        private static void AddDemoStay(SqliteConnection connection, SqliteTransaction transaction, string username,
+            string[] rooms, int startOffsetDays, int nights, string status, string? notes)
+        {
+            int guestId = GetUserId(connection, username, transaction);
+            if (guestId == 0)
+            {
+                return;
+            }
+
+            DateTime checkIn = DateTime.Today.AddDays(startOffsetDays);
+            DateTime checkOut = checkIn.AddDays(nights);
+            bool blocks = status == ReservationStatuses.Reserved || status == ReservationStatuses.CheckedIn;
+
+            foreach (string roomNumber in rooms)
+            {
+                int roomId = GetRoomId(connection, roomNumber, transaction);
+                if (roomId == 0)
+                {
+                    continue;
+                }
+
+                if (blocks && ReservationRepository.HasOverlap(connection, transaction, roomId, checkIn, checkOut, null))
+                {
+                    continue;
+                }
+
+                if (status == ReservationStatuses.CheckedIn
+                    && ReservationRepository.HasOtherGuestCheckedIn(connection, transaction, roomId, -1))
+                {
+                    continue;
+                }
+
+                InsertReservation(connection, guestId, roomId, checkIn, nights, status, notes, transaction);
+
+                if (status == ReservationStatuses.CheckedIn)
+                {
+                    RoomRepository.SetStatus(connection, transaction, roomId, RoomStatuses.Occupied);
+                }
+
+                return;
+            }
         }
 
         /// <summary>
         /// Looks up a room's nightly price and returns price x nights, rounded to 2 decimals.
         /// </summary>
-        private static decimal GetTotalPrice(SqliteConnection connection, int roomId, int nights)
+        private static decimal GetTotalPrice(SqliteConnection connection, int roomId, int nights, SqliteTransaction? transaction = null)
         {
             using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = "SELECT PricePerNight FROM Rooms WHERE RoomId = $roomId;";
             command.Parameters.AddWithValue("$roomId", roomId);
 
@@ -293,23 +418,27 @@ namespace HotelManagementSystem_Solo.Data
         /// <summary>
         /// Looks up a user's id from their username (used only while seeding).
         /// </summary>
-        private static int GetUserId(SqliteConnection connection, string username)
+        private static int GetUserId(SqliteConnection connection, string username, SqliteTransaction? transaction = null)
         {
             using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = "SELECT UserId FROM Users WHERE Username = $username;";
             command.Parameters.AddWithValue("$username", username);
-            return Convert.ToInt32(command.ExecuteScalar());
+            object? result = command.ExecuteScalar();
+            return result == null || result == DBNull.Value ? 0 : Convert.ToInt32(result);
         }
 
         /// <summary>
         /// Looks up a room's id from its room number (used only while seeding).
         /// </summary>
-        private static int GetRoomId(SqliteConnection connection, string roomNumber)
+        private static int GetRoomId(SqliteConnection connection, string roomNumber, SqliteTransaction? transaction = null)
         {
             using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = "SELECT RoomId FROM Rooms WHERE RoomNumber = $roomNumber;";
             command.Parameters.AddWithValue("$roomNumber", roomNumber);
-            return Convert.ToInt32(command.ExecuteScalar());
+            object? result = command.ExecuteScalar();
+            return result == null || result == DBNull.Value ? 0 : Convert.ToInt32(result);
         }
     }
 }
