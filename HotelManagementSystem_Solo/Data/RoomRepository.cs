@@ -38,36 +38,61 @@ namespace HotelManagementSystem_Solo.Data
         /// Returns the rooms that have no Reserved or Checked In reservation overlapping
         /// the given dates, ordered by room number. A check-out equal to another
         /// reservation's check-in is allowed, so same-day turnover still shows the room.
+        /// A room whose guest is still checked in is never returned for tonight.
         /// </summary>
         public static List<Room> GetAvailable(DateTime checkIn, DateTime checkOut)
         {
             var rooms = new List<Room>();
+            foreach (RoomAvailability item in GetAllWithAvailability(checkIn, checkOut))
+            {
+                if (item.IsAvailable)
+                {
+                    rooms.Add(item.Room);
+                }
+            }
+
+            return rooms;
+        }
+
+        /// <summary>
+        /// Returns every room, ordered by room number, together with whether it can be booked
+        /// for the given dates. A room is Occupied for those dates when a checked-in guest's stay
+        /// overlaps them, Booked when a Reserved stay overlaps them, and Available otherwise.
+        /// </summary>
+        public static List<RoomAvailability> GetAllWithAvailability(DateTime checkIn, DateTime checkOut)
+        {
+            var rooms = new List<RoomAvailability>();
 
             using SqliteConnection connection = Database.OpenConnection();
             using SqliteCommand command = connection.CreateCommand();
 
             command.CommandText = @"
                 SELECT r.RoomId, r.RoomNumber, r.RoomType, r.PricePerNight,
-                       r.MaxOccupancy, r.RoomStatus, r.Details
+                       r.MaxOccupancy, r.RoomStatus, r.Details,
+                       (SELECT COUNT(1) FROM Reservations x
+                         WHERE x.RoomId = r.RoomId AND " + ReservationRepository.BlockingCondition("x") + @") AS Blocking,
+                       (SELECT COUNT(1) FROM Reservations x
+                         WHERE x.RoomId = r.RoomId AND x.Status = $checkedIn
+                           AND " + ReservationRepository.BlockingCondition("x") + @") AS Occupied
                 FROM Rooms r
-                WHERE NOT EXISTS (
-                    SELECT 1
-                    FROM Reservations x
-                    WHERE x.RoomId = r.RoomId
-                      AND x.Status IN ($reserved, $checkedIn)
-                      AND x.CheckInDate < $checkOut
-                      AND x.CheckOutDate > $checkIn)
                 ORDER BY r.RoomNumber;";
 
-            command.Parameters.AddWithValue("$reserved", ReservationStatuses.Reserved);
-            command.Parameters.AddWithValue("$checkedIn", ReservationStatuses.CheckedIn);
-            command.Parameters.AddWithValue("$checkIn", Database.ToDateText(checkIn));
-            command.Parameters.AddWithValue("$checkOut", Database.ToDateText(checkOut));
+            ReservationRepository.AddBlockingParameters(command, checkIn, checkOut);
 
             using SqliteDataReader reader = command.ExecuteReader();
             while (reader.Read())
             {
-                rooms.Add(ReadRoom(reader));
+                long blocking = reader.GetInt64(7);
+                long occupied = reader.GetInt64(8);
+
+                rooms.Add(new RoomAvailability
+                {
+                    Room = ReadRoom(reader),
+                    IsAvailable = blocking == 0,
+                    Status = blocking == 0
+                        ? RoomAvailability.AvailableText
+                        : occupied > 0 ? RoomAvailability.OccupiedText : RoomAvailability.BookedText
+                });
             }
 
             return rooms;

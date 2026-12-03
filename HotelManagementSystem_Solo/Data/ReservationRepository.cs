@@ -37,9 +37,9 @@ namespace HotelManagementSystem_Solo.Data
         private static readonly Dictionary<string, string> SearchFields = new()
         {
             { "Reservation ID", "r.ReservationId = $text" },
-            { "Guest name", "u.GuestName LIKE $text" },
-            { "Email address", "u.Email LIKE $text" },
-            { "Phone number", "u.Phone LIKE $text" },
+            { "Guest name", "u.GuestName LIKE $text ESCAPE '\\'" },
+            { "Email address", "u.Email LIKE $text ESCAPE '\\'" },
+            { "Phone number", "u.Phone LIKE $text ESCAPE '\\'" },
             { "Room number", "rm.RoomNumber = $text" },
             { "Check-in date", "r.CheckInDate = $text" }
         };
@@ -51,12 +51,26 @@ namespace HotelManagementSystem_Solo.Data
         public static ReservationDetails? GetDetailsById(int reservationId)
         {
             using SqliteConnection connection = Database.OpenConnection();
+            return GetDetailsById(connection, null, reservationId);
+        }
+
+        /// <summary>
+        /// Finds one reservation using a connection and transaction the caller already has
+        /// open, so a status change can re-read the reservation after taking the write lock.
+        /// </summary>
+        public static ReservationDetails? GetDetailsById(SqliteConnection connection, SqliteTransaction? transaction, int reservationId)
+        {
             using SqliteCommand command = connection.CreateCommand();
 
             command.CommandText = DetailsColumns + @"
                 WHERE r.ReservationId = $reservationId
                 LIMIT 1;";
             command.Parameters.AddWithValue("$reservationId", reservationId);
+
+            if (transaction != null)
+            {
+                command.Transaction = transaction;
+            }
 
             using SqliteDataReader reader = command.ExecuteReader();
             return reader.Read() ? ReadDetails(reader) : null;
@@ -113,7 +127,9 @@ namespace HotelManagementSystem_Solo.Data
             // Guest name, email and phone are "contains" matches; the rest are exact.
             if (field == "Guest name" || field == "Email address" || field == "Phone number")
             {
-                command.Parameters.AddWithValue("$text", $"%{text}%");
+                // Escape the LIKE wildcards so "%" or "_" typed by the user are matched literally.
+                string escaped = text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+                command.Parameters.AddWithValue("$text", $"%{escaped}%");
             }
             else if (field == "Reservation ID")
             {
@@ -142,6 +158,36 @@ namespace HotelManagementSystem_Solo.Data
         }
 
         /// <summary>
+        /// SQL condition that is true when reservation alias "a" blocks its room for the stay
+        /// $checkIn to $checkOut. Two stays overlap when each starts before the other ends, so
+        /// back-to-back stays (check-out = next check-in) do not block each other.
+        /// Reserved and Checked In stays block the room. A Checked In guest who is still in the
+        /// room after their check-out date keeps blocking it until they are checked out
+        /// (their stay is treated as lasting until at least tomorrow), so nobody can be booked
+        /// into a room while somebody is in it.
+        /// Use AddBlockingParameters to supply the parameters.
+        /// </summary>
+        public static string BlockingCondition(string a)
+        {
+            return $@"{a}.Status IN ($reserved, $checkedIn)
+                  AND {a}.CheckInDate < $checkOut
+                  AND (CASE WHEN {a}.Status = $checkedIn AND {a}.CheckOutDate < $tomorrow
+                            THEN $tomorrow ELSE {a}.CheckOutDate END) > $checkIn";
+        }
+
+        /// <summary>
+        /// Adds the parameters used by BlockingCondition.
+        /// </summary>
+        public static void AddBlockingParameters(SqliteCommand command, DateTime checkIn, DateTime checkOut)
+        {
+            command.Parameters.AddWithValue("$reserved", ReservationStatuses.Reserved);
+            command.Parameters.AddWithValue("$checkedIn", ReservationStatuses.CheckedIn);
+            command.Parameters.AddWithValue("$checkIn", Database.ToDateText(checkIn));
+            command.Parameters.AddWithValue("$checkOut", Database.ToDateText(checkOut));
+            command.Parameters.AddWithValue("$tomorrow", Database.ToDateText(DateTime.Today.AddDays(1)));
+        }
+
+        /// <summary>
         /// Counts the active reservations on a room that overlap the given dates.
         /// Pass excludeId to ignore the reservation being edited; pass null when creating.
         /// </summary>
@@ -162,20 +208,13 @@ namespace HotelManagementSystem_Solo.Data
 
             command.CommandText = @"
                 SELECT COUNT(1)
-                FROM Reservations
-                WHERE RoomId = $roomId
-                  AND Status IN ($reserved, $checkedIn)
-                  AND CheckInDate < $checkOut
-                  AND CheckOutDate > $checkIn
-                  -- Two stays overlap when each starts before the other ends.
-                  -- Back-to-back stays (check-out = next check-in) do not overlap.
-                  AND ($excludeId IS NULL OR ReservationId <> $excludeId);";
+                FROM Reservations x
+                WHERE x.RoomId = $roomId
+                  AND " + BlockingCondition("x") + @"
+                  AND ($excludeId IS NULL OR x.ReservationId <> $excludeId);";
 
             command.Parameters.AddWithValue("$roomId", roomId);
-            command.Parameters.AddWithValue("$reserved", ReservationStatuses.Reserved);
-            command.Parameters.AddWithValue("$checkedIn", ReservationStatuses.CheckedIn);
-            command.Parameters.AddWithValue("$checkIn", Database.ToDateText(checkIn));
-            command.Parameters.AddWithValue("$checkOut", Database.ToDateText(checkOut));
+            AddBlockingParameters(command, checkIn, checkOut);
             command.Parameters.AddWithValue("$excludeId", excludeId.HasValue ? excludeId.Value : DBNull.Value);
 
             if (transaction != null)
@@ -185,6 +224,32 @@ namespace HotelManagementSystem_Solo.Data
 
             long count = Convert.ToInt64(command.ExecuteScalar());
             return count > 0;
+        }
+
+        /// <summary>
+        /// True when another reservation for the room is Checked In, meaning a guest is in the
+        /// room right now. Used before checking a new guest in.
+        /// </summary>
+        public static bool HasOtherGuestCheckedIn(SqliteConnection connection, SqliteTransaction? transaction, int roomId, int reservationId)
+        {
+            using SqliteCommand command = connection.CreateCommand();
+
+            command.CommandText = @"
+                SELECT COUNT(1)
+                FROM Reservations
+                WHERE RoomId = $roomId
+                  AND Status = $checkedIn
+                  AND ReservationId <> $reservationId;";
+            command.Parameters.AddWithValue("$roomId", roomId);
+            command.Parameters.AddWithValue("$checkedIn", ReservationStatuses.CheckedIn);
+            command.Parameters.AddWithValue("$reservationId", reservationId);
+
+            if (transaction != null)
+            {
+                command.Transaction = transaction;
+            }
+
+            return Convert.ToInt64(command.ExecuteScalar()) > 0;
         }
 
         /// <summary>
@@ -263,13 +328,16 @@ namespace HotelManagementSystem_Solo.Data
                     CheckOutDate = $checkOut,
                     Notes = $notes,
                     TotalPrice = $totalPrice
-                WHERE ReservationId = $reservationId;";
+                WHERE ReservationId = $reservationId
+                  AND Status = $reserved;";
 
             command.Parameters.AddWithValue("$checkIn", Database.ToDateText(checkIn));
             command.Parameters.AddWithValue("$checkOut", Database.ToDateText(checkOut));
             command.Parameters.AddWithValue("$notes", (object?)notes ?? DBNull.Value);
             command.Parameters.AddWithValue("$totalPrice", (double)totalPrice);
             command.Parameters.AddWithValue("$reservationId", reservationId);
+            // Only a Reserved reservation may be changed, even if its status changed a moment ago.
+            command.Parameters.AddWithValue("$reserved", ReservationStatuses.Reserved);
 
             if (transaction != null)
             {
@@ -283,27 +351,31 @@ namespace HotelManagementSystem_Solo.Data
         /// Changes the status of a reservation, for example to Checked In or Cancelled.
         /// Returns true when a row was updated.
         /// </summary>
-        public static bool UpdateStatus(int reservationId, string status)
+        public static bool UpdateStatus(int reservationId, string status, string? requiredStatus = null)
         {
             using SqliteConnection connection = Database.OpenConnection();
-            return UpdateStatus(connection, null, reservationId, status);
+            return UpdateStatus(connection, null, reservationId, status, requiredStatus);
         }
 
         /// <summary>
         /// Changes the status using a connection and transaction the caller already has open,
         /// so it can be grouped with the matching room status change in one transaction.
+        /// When requiredStatus is given, the row is only changed if it still has that status,
+        /// so two people pressing the same button at once cannot both succeed.
         /// </summary>
-        public static bool UpdateStatus(SqliteConnection connection, SqliteTransaction? transaction, int reservationId, string status)
+        public static bool UpdateStatus(SqliteConnection connection, SqliteTransaction? transaction, int reservationId, string status, string? requiredStatus = null)
         {
             using SqliteCommand command = connection.CreateCommand();
 
             command.CommandText = @"
                 UPDATE Reservations
                 SET Status = $status
-                WHERE ReservationId = $reservationId;";
+                WHERE ReservationId = $reservationId
+                  AND ($requiredStatus IS NULL OR Status = $requiredStatus);";
 
             command.Parameters.AddWithValue("$status", status);
             command.Parameters.AddWithValue("$reservationId", reservationId);
+            command.Parameters.AddWithValue("$requiredStatus", (object?)requiredStatus ?? DBNull.Value);
 
             if (transaction != null)
             {
