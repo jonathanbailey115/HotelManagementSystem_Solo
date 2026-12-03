@@ -52,6 +52,11 @@ namespace HotelManagementSystem_Solo
                 pnlSearch.Visible = false;
                 dgvReservations.Location = new Point(30, 100);
                 dgvReservations.Size = new Size(940, 410);
+
+                // Only the front desk checks guests in and out, so a guest
+                // does not see those buttons at all.
+                btnCheckIn.Visible = false;
+                btnCheckOut.Visible = false;
             }
 
             LoadVisible();
@@ -252,11 +257,11 @@ namespace HotelManagementSystem_Solo
             {
                 btnModify.Enabled = true;
                 btnCancelReservation.Enabled = true;
-                btnCheckIn.Enabled = true;
+                btnCheckIn.Enabled = Session.IsClerk;
             }
             else if (selected.Status == ReservationStatuses.CheckedIn)
             {
-                btnCheckOut.Enabled = true;
+                btnCheckOut.Enabled = Session.IsClerk;
             }
         }
 
