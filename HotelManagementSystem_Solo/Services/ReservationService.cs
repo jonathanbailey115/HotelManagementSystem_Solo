@@ -122,6 +122,11 @@ namespace HotelManagementSystem_Solo.Services
                 return OperationResult.Fail("That guest could not be found.");
             }
 
+            if (guest.Role != Roles.Guest)
+            {
+                return OperationResult.Fail("Reservations can only be made for a guest account.");
+            }
+
             Room? room = RoomRepository.GetById(roomId);
             if (room == null)
             {
@@ -195,15 +200,17 @@ namespace HotelManagementSystem_Solo.Services
                 return OperationResult.Fail($"Room {reservation.RoomNumber} is not available for those dates.");
             }
 
+            // The update only matches a row that is still Reserved, so a reservation
+            // that was cancelled or checked in a moment ago is not changed.
             bool updated = ReservationRepository.UpdateDatesAndNotes(
                 connection, transaction, reservationId, checkIn, checkOut, Clean(notes), total);
-
-            transaction.Commit();
-
             if (!updated)
             {
-                return OperationResult.Fail($"Reservation #{reservationId} could not be found. The list has been refreshed.");
+                transaction.Rollback();
+                return OperationResult.Fail($"Reservation #{reservationId} was changed by someone else and can no longer be modified. The list has been refreshed.");
             }
+
+            transaction.Commit();
 
             return OperationResult.Ok($"Reservation #{reservationId} updated.", reservationId);
         }
@@ -237,8 +244,10 @@ namespace HotelManagementSystem_Solo.Services
 
         /// <summary>
         /// The shared body of cancel, check in and check out: confirm the caller is
-        /// allowed, confirm the reservation is in the status the move requires,
-        /// then write the new status and the room status together.
+        /// allowed, then, inside one locked transaction, re-read the reservation,
+        /// confirm it is in the status the move requires, and write the new status
+        /// and the room status together. Re-reading inside the lock means two people
+        /// pressing the same button at the same moment cannot both succeed.
         /// </summary>
         private static OperationResult ChangeStatus(int reservationId, string requiredStatus, string newStatus, string action, string? roomStatus = null)
         {
@@ -248,30 +257,96 @@ namespace HotelManagementSystem_Solo.Services
                 return problem!;
             }
 
-            if (reservation.Status != requiredStatus)
-            {
-                return OperationResult.Fail($"Reservation #{reservationId} cannot be {action} because it is {reservation.Status}.");
-            }
-
             using SqliteConnection connection = Database.OpenConnection();
             using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
 
-            bool updated = ReservationRepository.UpdateStatus(connection, transaction, reservationId, newStatus);
-            if (!updated)
+            // Read it again now that nobody else can write.
+            ReservationDetails? current = ReservationRepository.GetDetailsById(connection, transaction, reservationId);
+            if (current == null)
             {
                 transaction.Rollback();
                 return OperationResult.Fail($"Reservation #{reservationId} could not be found. The list has been refreshed.");
             }
 
+            if (current.Status != requiredStatus)
+            {
+                transaction.Rollback();
+                return OperationResult.Fail($"Reservation #{reservationId} cannot be {action} because it is {current.Status}.");
+            }
+
+            // Extra rules that only apply when a guest arrives (BR-05).
+            if (newStatus == ReservationStatuses.CheckedIn)
+            {
+                OperationResult arrival = CheckArrival(connection, transaction, current);
+                if (!arrival.Success)
+                {
+                    transaction.Rollback();
+                    return arrival;
+                }
+            }
+
+            bool updated = ReservationRepository.UpdateStatus(connection, transaction, reservationId, newStatus, requiredStatus);
+            if (!updated)
+            {
+                transaction.Rollback();
+                return OperationResult.Fail($"Reservation #{reservationId} was changed by someone else. The list has been refreshed.");
+            }
+
             // Only check in and check out change the room; cancel leaves it alone.
             if (roomStatus != null)
             {
-                RoomRepository.SetStatus(connection, transaction, reservation.RoomId, roomStatus);
+                RoomRepository.SetStatus(connection, transaction, current.RoomId, roomStatus);
             }
 
             transaction.Commit();
 
             return OperationResult.Ok($"Reservation #{reservationId} {action}.", reservationId);
+        }
+
+        /// <summary>
+        /// The rules for checking a guest in: the stay must have started, must not
+        /// have ended, and nobody else may still be checked in to the room.
+        /// </summary>
+        private static OperationResult CheckArrival(SqliteConnection connection, SqliteTransaction transaction, ReservationDetails reservation)
+        {
+            if (DateTime.Today < reservation.CheckInDate.Date)
+            {
+                return OperationResult.Fail($"Reservation #{reservation.ReservationId} cannot be checked in until {reservation.CheckInDate:yyyy-MM-dd}.");
+            }
+
+            if (DateTime.Today >= reservation.CheckOutDate.Date)
+            {
+                return OperationResult.Fail($"Reservation #{reservation.ReservationId} cannot be checked in because the stay ended on {reservation.CheckOutDate:yyyy-MM-dd}.");
+            }
+
+            if (ReservationRepository.HasOtherGuestCheckedIn(connection, transaction, reservation.RoomId, reservation.ReservationId))
+            {
+                return OperationResult.Fail($"Room {reservation.RoomNumber} is still occupied by another guest. Check that guest out first.");
+            }
+
+            return OperationResult.Ok(string.Empty);
+        }
+
+        /// <summary>
+        /// True when today falls inside the reservation's stay, so the Check in
+        /// button can be offered. The full rules are still checked by CheckIn.
+        /// </summary>
+        public static bool CanCheckInToday(ReservationDetails reservation)
+        {
+            return reservation.Status == ReservationStatuses.Reserved
+                && DateTime.Today >= reservation.CheckInDate.Date
+                && DateTime.Today < reservation.CheckOutDate.Date;
+        }
+
+        /// <summary>
+        /// True when the room has no Reserved or Checked In stay overlapping the dates,
+        /// ignoring the given reservation. Used by the reservation screen to warn
+        /// before Save is pressed; Create and Modify still check again when saving.
+        /// </summary>
+        public static bool IsRoomFree(int roomId, DateTime checkIn, DateTime checkOut, int? excludeReservationId)
+        {
+            using SqliteConnection connection = Database.OpenConnection();
+            return !ReservationRepository.HasOverlap(connection, null, roomId, checkIn.Date, checkOut.Date, excludeReservationId);
         }
 
         /// <summary>

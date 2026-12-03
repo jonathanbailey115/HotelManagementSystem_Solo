@@ -49,5 +49,20 @@ namespace HotelManagementSystem_Solo.Services
 
             return RoomRepository.GetAvailable(checkIn.Date, checkOut.Date);
         }
+
+        /// <summary>
+        /// Returns every room with whether it can be booked for the dates, so the
+        /// Search rooms screen can show at a glance which rooms are free and which
+        /// are booked or occupied. Returns an empty list when the dates are not valid.
+        /// </summary>
+        public static List<RoomAvailability> GetRoomsForDates(DateTime checkIn, DateTime checkOut)
+        {
+            if (!ValidateDates(checkIn, checkOut).Success)
+            {
+                return new List<RoomAvailability>();
+            }
+
+            return RoomRepository.GetAllWithAvailability(checkIn.Date, checkOut.Date);
+        }
     }
 }
