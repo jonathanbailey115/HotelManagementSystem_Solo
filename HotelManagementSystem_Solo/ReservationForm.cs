@@ -79,6 +79,14 @@ namespace HotelManagementSystem_Solo
 
             lblTitle.Text = isModify ? "Modify reservation" : "New reservation";
 
+            // A new stay cannot start in the past. (A modify keeps its original dates
+            // on screen; ValidateDates explains if they need to move.)
+            if (!isModify)
+            {
+                dtpCheckIn.MinDate = DateTime.Today;
+                dtpCheckOut.MinDate = DateTime.Today.AddDays(1);
+            }
+
             Room? room = GetRoom();
             if (room == null)
             {
@@ -178,8 +186,14 @@ namespace HotelManagementSystem_Solo
         }
 
         // Changing either date changes the number of nights, so recalculate the price.
+        // Moving check-in onto or past check-out pushes check-out one night later.
         private void dtpCheckIn_ValueChanged(object sender, EventArgs e)
         {
+            if (dtpCheckOut.Value.Date <= dtpCheckIn.Value.Date)
+            {
+                dtpCheckOut.Value = dtpCheckIn.Value.Date.AddDays(1);
+            }
+
             UpdateTotal();
         }
 
@@ -285,11 +299,15 @@ namespace HotelManagementSystem_Solo
         }
 
         /// <summary>
-        /// Recalculates the total price for the dates on screen. If the dates do
-        /// not make sense the total shows $0.00 and the reason is explained.
+        /// Recalculates the total price for the dates on screen and checks straight
+        /// away whether the room is free for them. Save is only enabled when the
+        /// dates are valid and the room is free; otherwise the reason is shown in red.
+        /// Create and Modify still re-check when Save is clicked.
         /// </summary>
         private void UpdateTotal()
         {
+            btnSave.Enabled = false;
+
             DateTime checkIn = dtpCheckIn.Value.Date;
             DateTime checkOut = dtpCheckOut.Value.Date;
 
@@ -312,8 +330,25 @@ namespace HotelManagementSystem_Solo
             int nights = (checkOut - checkIn).Days;
             decimal total = ReservationService.CalculateTotal(room, checkIn, checkOut);
 
-            lblTotalPrice.Text = $"${total:0.00} ({nights} night(s))";
-            ShowNeutral(string.Empty);
+            lblTotalPrice.Text = $"${total:0.00} ({(nights == 1 ? "1 night" : nights + " nights")})";
+
+            // When modifying, the reservation's own dates do not count as a clash.
+            int? ignoreId = _existing?.ReservationId;
+            if (!ReservationService.IsRoomFree(room.RoomId, checkIn, checkOut, ignoreId))
+            {
+                ShowError($"Room {room.RoomNumber} is already booked or occupied for some of these dates. Choose different dates.");
+                return;
+            }
+
+            btnSave.Enabled = true;
+            ShowAvailable($"Room {room.RoomNumber} is available for these dates.");
+        }
+
+        // Shows a message in green to say the room is free.
+        private void ShowAvailable(string message)
+        {
+            lblMessage.ForeColor = Color.FromArgb(22, 101, 52);
+            lblMessage.Text = message;
         }
 
         /// <summary>

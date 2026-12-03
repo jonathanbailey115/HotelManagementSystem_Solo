@@ -14,6 +14,18 @@ namespace HotelManagementSystem_Solo
             // Standard WinForms start-up: sets DPI mode, fonts and visual styles.
             ApplicationConfiguration.Initialize();
 
+            // If anything unexpected goes wrong on a screen (for example the database file
+            // is locked by another program), show a friendly message instead of crashing.
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (sender, e) =>
+            {
+                MessageBox.Show(
+                    "Something went wrong and the last action was not completed. Please try again.\n\n" + e.Exception.Message,
+                    "Hotel Management System",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            };
+
             try
             {
                 // Creates the database file, the tables and the demo data the first time,

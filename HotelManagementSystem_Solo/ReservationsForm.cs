@@ -146,6 +146,12 @@ namespace HotelManagementSystem_Solo
                 // Keep the whole reservation with its row so the buttons know
                 // which one was picked.
                 dgvReservations.Rows[index].Tag = details;
+
+                // Colour the status so the state of each stay is easy to spot.
+                DataGridViewCell status = dgvReservations.Rows[index].Cells["colStatus"];
+                status.Style.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
+                status.Style.ForeColor = StatusColour(details.Status);
+                status.Style.SelectionForeColor = StatusColour(details.Status);
             }
 
             UpdateButtons();
@@ -254,6 +260,27 @@ namespace HotelManagementSystem_Solo
             }
         }
 
+        // Green for Reserved, blue for Checked In, grey for Checked Out, red for Cancelled.
+        private static Color StatusColour(string status)
+        {
+            if (status == ReservationStatuses.Reserved)
+            {
+                return Color.FromArgb(22, 101, 52);
+            }
+
+            if (status == ReservationStatuses.CheckedIn)
+            {
+                return Color.FromArgb(29, 78, 216);
+            }
+
+            if (status == ReservationStatuses.Cancelled)
+            {
+                return Color.FromArgb(169, 50, 38);
+            }
+
+            return Color.FromArgb(120, 128, 125);
+        }
+
         // Shows an information message in grey.
         private void ShowMessage(string message)
         {
@@ -307,6 +334,17 @@ namespace HotelManagementSystem_Solo
 
         private void btnCheckIn_Click(object sender, EventArgs e)
         {
+            // Explain straight away (without a confirmation box) when today is
+            // outside the stay, so the user knows why it cannot be checked in yet.
+            ReservationDetails? selected = SelectedReservation();
+            if (selected != null && !ReservationService.CanCheckInToday(selected))
+            {
+                ShowError(DateTime.Today < selected.CheckInDate.Date
+                    ? $"Reservation #{selected.ReservationId} cannot be checked in until {selected.CheckInDate.ToString(DateFormat)}."
+                    : $"Reservation #{selected.ReservationId} cannot be checked in because the stay ended on {selected.CheckOutDate.ToString(DateFormat)}.");
+                return;
+            }
+
             RunAction(
                 selected => $"Check in reservation #{selected.ReservationId} for {selected.GuestName}?",
                 ReservationService.CheckIn);
