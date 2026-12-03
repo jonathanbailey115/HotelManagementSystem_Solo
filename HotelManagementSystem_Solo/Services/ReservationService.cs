@@ -225,20 +225,30 @@ namespace HotelManagementSystem_Solo.Services
         }
 
         /// <summary>
-        /// Checks a guest in. Only a Reserved reservation can be checked in (BR-05),
-        /// and the room is marked Occupied in the same transaction.
+        /// Checks a guest in. Only a Clerk may do this, only a Reserved reservation
+        /// can be checked in (BR-05), and the room is marked Occupied in the same transaction.
         /// </summary>
         public static OperationResult CheckIn(int reservationId)
         {
+            if (!Session.IsClerk)
+            {
+                return OperationResult.Fail("Only a clerk can check a guest in. Please see the front desk.");
+            }
+
             return ChangeStatus(reservationId, ReservationStatuses.Reserved, ReservationStatuses.CheckedIn, "checked in", RoomStatuses.Occupied);
         }
 
         /// <summary>
-        /// Checks a guest out. Only a Checked In reservation can be checked out (BR-06),
-        /// and the room is set back to Available in the same transaction.
+        /// Checks a guest out. Only a Clerk may do this, only a Checked In reservation
+        /// can be checked out (BR-06), and the room is set back to Available in the same transaction.
         /// </summary>
         public static OperationResult CheckOut(int reservationId)
         {
+            if (!Session.IsClerk)
+            {
+                return OperationResult.Fail("Only a clerk can check a guest out. Please see the front desk.");
+            }
+
             return ChangeStatus(reservationId, ReservationStatuses.CheckedIn, ReservationStatuses.CheckedOut, "checked out", RoomStatuses.Available);
         }
 
